@@ -1,0 +1,759 @@
+index.html
+100%
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>รายงานผลการคัดกรองอุณหภูมิ | ESP32 + MLX90614</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #0f766e;
+      --primary-light: #ccfbf1;
+      --accent: #2563eb;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --fever: #dc2626;
+      --fever-bg: #fee2e2;
+      --none: #64748b;
+      --none-bg: #e2e8f0;
+      --shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top left, #e0f2fe 0%, var(--bg) 42%, #f8fafc 100%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    /* Header */
+    .topbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 22px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #0d9488, #2563eb);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+      flex-shrink: 0;
+      box-shadow: 0 8px 16px -4px rgba(13, 148, 136, 0.35);
+    }
+    .brand h1 {
+      margin: 0;
+      font-family: "Prompt", "IBM Plex Sans Thai", sans-serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--surface-soft); border-color: #cbd5e1; }
+    .btn-primary {
+      background: linear-gradient(135deg, #0f766e, #0d9488);
+      color: #fff;
+      border-color: transparent;
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* Status strip */
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding: 0 4px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.18); }
+    .dot.err { background: var(--fever); box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.18); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.18); }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .kpi-card {
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 4px;
+      background: var(--primary);
+    }
+    .kpi-card.ok::after { background: var(--ok); }
+    .kpi-card.warn::after { background: var(--warn); }
+    .kpi-card.fever::after { background: var(--fever); }
+    .kpi-card.accent::after { background: var(--accent); }
+
+    .kpi-title {
+      font-size: 0.86rem;
+      color: var(--muted);
+      font-weight: 500;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .kpi-value {
+      font-family: "Prompt", "IBM Plex Sans Thai", sans-serif;
+      font-size: 2rem;
+      font-weight: 700;
+      margin: 8px 0 4px;
+      line-height: 1.1;
+    }
+    .kpi-sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    /* Charts Grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .card-head h2 {
+      margin: 0;
+      font-family: "Prompt", "IBM Plex Sans Thai", sans-serif;
+      font-size: 1.02rem;
+      font-weight: 600;
+    }
+    .card-head span {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .chart-box {
+      position: relative;
+      height: 280px;
+      width: 100%;
+    }
+
+    /* Table */
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .input, .select {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--primary);
+      background: #fff;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--surface-soft);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.84rem;
+      white-space: nowrap;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #f8fafc; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .b-NORMAL { background: var(--ok-bg); color: #166534; }
+    .b-CHECK { background: var(--warn-bg); color: #92400e; }
+    .b-FEVER { background: var(--fever-bg); color: #991b1b; }
+    .b-NO { background: var(--none-bg); color: #334155; }
+
+    .temp-pill {
+      font-family: "Prompt", monospace;
+      font-weight: 600;
+    }
+    .empty-row {
+      text-align: center;
+      color: var(--muted);
+      padding: 32px 16px !important;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius);
+      max-width: 560px;
+      width: 100%;
+      padding: 22px;
+      box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.25);
+    }
+    .modal h3 {
+      margin: 0 0 8px;
+      font-family: "Prompt", sans-serif;
+    }
+    .modal p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .modal .input { width: 100%; margin-bottom: 14px; }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Print */
+    @media print {
+      body { background: #fff; }
+      .toolbar, .filters, .modal-backdrop, .status-strip .right-note { display: none !important; }
+      .card, .topbar { box-shadow: none; border-color: #cbd5e1; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🌡️</div>
+        <div>
+          <h1>รายงานผลการคัดกรองอุณหภูมิร่างกาย</h1>
+          <p>ระบบ ESP32 + MLX90614 เชื่อมต่อ Google Sheets แบบเรียลไทม์</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btnRefresh">↻ รีเฟรช</button>
+        <label class="toggle-pill">
+          <input type="checkbox" id="autoRefresh" checked />
+          อัปเดตทุก 10 วิ
+        </label>
+        <button class="btn" id="btnCsv">⬇ ส่งออก CSV</button>
+        <button class="btn" id="btnPrint">🖨 พิมพ์รายงาน</button>
+        <button class="btn" id="btnSettings">⚙ ตั้งค่า URL</button>
+      </div>
+    </header>
+
+    <div class="status-strip">
+      <div class="live-badge">
+        <span class="dot" id="statusDot"></span>
+        <span id="connStatus">กำลังเชื่อมต่อ Google Sheets...</span>
+      </div>
+      <div class="right-note" id="lastSync">อัปเดตล่าสุด: -</div>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid">
+      <div class="card kpi-card accent">
+        <div class="kpi-title">
+          <span>อุณหภูมิร่างกายล่าสุด</span>
+          <span id="latestBadge" class="badge b-NO">-</span>
+        </div>
+        <div class="kpi-value" id="kLatest">--.- °C</div>
+        <div class="kpi-sub" id="kLatestMeta">แวดล้อม: - °C | เวลา: -</div>
+      </div>
+      <div class="card kpi-card">
+        <div class="kpi-title"><span>จำนวนการวัดทั้งหมด</span><span>📊</span></div>
+        <div class="kpi-value" id="kTotal">0</div>
+        <div class="kpi-sub" id="kAvg">เฉลี่ยร่างกาย: --.- °C</div>
+      </div>
+      <div class="card kpi-card ok">
+        <div class="kpi-title"><span>ปกติ (NORMAL)</span><span>✅</span></div>
+        <div class="kpi-value" id="kNormal" style="color:var(--ok)">0</div>
+        <div class="kpi-sub" id="kNormalPct">0% ของรายการทั้งหมด</div>
+      </div>
+      <div class="card kpi-card warn">
+        <div class="kpi-title"><span>เฝ้าระวัง / มีไข้</span><span>⚠️</span></div>
+        <div class="kpi-value" id="kAlert" style="color:var(--fever)">0</div>
+        <div class="kpi-sub" id="kAlertSub">CHECK: 0 | FEVER: 0</div>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="charts-grid">
+      <div class="card">
+        <div class="card-head">
+          <h2>แนวโน้มอุณหภูมิร่างกายและแวดล้อม</h2>
+          <span>เส้นเกณฑ์: เฝ้าระวัง 37.0°C · มีไข้ 37.5°C</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="lineChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>สัดส่วนสถานะการคัดกรอง</h2>
+          <span>ทั้งหมดในระบบ</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="pieChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Table -->
+    <section class="card">
+      <div class="card-head">
+        <h2>ประวัติการบันทึกผลทั้งหมด</h2>
+        <span id="rowCount">0 รายการ</span>
+      </div>
+      <div class="filters">
+        <input type="text" class="input" id="searchInput" placeholder="ค้นหาวันเวลา สถานะ หรือค่าอุณหภูมิ..." style="flex:1;min-width:220px;" />
+        <select class="select" id="statusFilter">
+          <option value="ALL">ทุกสถานะ</option>
+          <option value="NORMAL">NORMAL (ปกติ)</option>
+          <option value="CHECK">CHECK (เฝ้าระวัง)</option>
+          <option value="FEVER">FEVER (มีไข้)</option>
+          <option value="NO TARGET">NO TARGET</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ลำดับ</th>
+              <th>วัน-เวลาที่บันทึก</th>
+              <th>อุณหภูมิแวดล้อม (°C)</th>
+              <th>อุณหภูมิร่างกาย (°C)</th>
+              <th>สถานะ</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr><td colspan="5" class="empty-row">กำลังโหลดข้อมูล...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h3>ตั้งค่า Google Apps Script Web App URL</h3>
+      <p>วาง URL ที่ลงท้ายด้วย <code>/exec</code> จากการ Deploy Google Apps Script (Who has access: Anyone)</p>
+      <input type="url" class="input" id="urlInput" placeholder="https://script.google.com/macros/s/.../exec" />
+      <div class="modal-actions">
+        <button class="btn" id="btnUseFallback">โหลดข้อมูลตัวอย่างล่าสุด</button>
+        <button class="btn" id="btnCloseModal">ยกเลิก</button>
+        <button class="btn btn-primary" id="btnSaveUrl">บันทึกและเชื่อมต่อ</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbx98VUC3L2f7safhQAD2iDBvB7A7IoCwRx8bhFG6ERt4mUuVUpJ4__xGOX0C5AwnFjQ/exec";
+    const FALLBACK_RECORDS = [
+      { id: 1, timestamp: "2027-01-01 16:25:03", amb: 33.45, obj: 33.35, status: "NORMAL" },
+      { id: 2, timestamp: "2027-01-01 16:44:02", amb: 33.15, obj: 34.55, status: "NORMAL" }
+    ];
+
+    let apiUrl = localStorage.getItem("esp32_sheet_url") || DEFAULT_API_URL;
+    let allRecords = [];
+    let lineChart = null;
+    let pieChart = null;
+
+    function normStatus(st) {
+      const s = String(st || "NO TARGET").trim().toUpperCase();
+      if (s.includes("FEVER")) return "FEVER";
+      if (s.includes("CHECK")) return "CHECK";
+      if (s.includes("NORMAL")) return "NORMAL";
+      return "NO TARGET";
+    }
+
+    function badgeClass(st) {
+      const s = normStatus(st);
+      if (s === "NORMAL") return "b-NORMAL";
+      if (s === "CHECK") return "b-CHECK";
+      if (s === "FEVER") return "b-FEVER";
+      return "b-NO";
+    }
+
+    function statusLabelTH(st) {
+      const s = normStatus(st);
+      if (s === "NORMAL") return "NORMAL · ปกติ";
+      if (s === "CHECK") return "CHECK · เฝ้าระวัง";
+      if (s === "FEVER") return "FEVER · มีไข้";
+      return "NO TARGET";
+    }
+
+    function fmtNum(v, digits = 2) {
+      return (v === null || v === undefined || Number.isNaN(Number(v))) ? "-" : Number(v).toFixed(digits);
+    }
+
+    function setConnStatus(mode, text) {
+      const dot = document.getElementById("statusDot");
+      dot.className = "dot " + mode;
+      document.getElementById("connStatus").textContent = text;
+    }
+
+    function renderKPIs(rows) {
+      const total = rows.length;
+      const normal = rows.filter(r => normStatus(r.status) === "NORMAL").length;
+      const check = rows.filter(r => normStatus(r.status) === "CHECK").length;
+      const fever = rows.filter(r => normStatus(r.status) === "FEVER").length;
+
+      document.getElementById("kTotal").textContent = total.toLocaleString("th-TH");
+      document.getElementById("kNormal").textContent = normal.toLocaleString("th-TH");
+      document.getElementById("kNormalPct").textContent = total ? `${((normal / total) * 100).toFixed(1)}% ของรายการทั้งหมด` : "0% ของรายการทั้งหมด";
+      document.getElementById("kAlert").textContent = (check + fever).toLocaleString("th-TH");
+      document.getElementById("kAlertSub").textContent = `CHECK: ${check} | FEVER: ${fever}`;
+
+      const validObjs = rows.map(r => Number(r.obj)).filter(v => Number.isFinite(v));
+      const avg = validObjs.length ? validObjs.reduce((a, b) => a + b, 0) / validObjs.length : null;
+      document.getElementById("kAvg").textContent = `เฉลี่ยร่างกาย: ${avg === null ? "--.-" : avg.toFixed(2)} °C`;
+
+      if (total > 0) {
+        const last = rows[total - 1];
+        document.getElementById("kLatest").textContent = `${fmtNum(last.obj, 2)} °C`;
+        document.getElementById("kLatestMeta").textContent = `แวดล้อม: ${fmtNum(last.amb, 2)} °C · ${last.timestamp || "-"}`;
+        const b = document.getElementById("latestBadge");
+        b.className = "badge " + badgeClass(last.status);
+        b.textContent = normStatus(last.status);
+      } else {
+        document.getElementById("kLatest").textContent = "--.- °C";
+        document.getElementById("kLatestMeta").textContent = "แวดล้อม: - °C | เวลา: -";
+        const b = document.getElementById("latestBadge");
+        b.className = "badge b-NO";
+        b.textContent = "-";
+      }
+    }
+
+    function renderCharts(rows) {
+      const recent = rows.slice(-25);
+      const labels = recent.map(r => (r.timestamp || "").length >= 16 ? r.timestamp.slice(11, 19) : (r.timestamp || `#${r.id}`));
+      const bodyVals = recent.map(r => Number.isFinite(Number(r.obj)) ? Number(r.obj) : null);
+      const ambVals = recent.map(r => Number.isFinite(Number(r.amb)) ? Number(r.amb) : null);
+      const warnLine = recent.map(() => 37.0);
+      const feverLine = recent.map(() => 37.5);
+
+      if (lineChart) lineChart.destroy();
+      lineChart = new Chart(document.getElementById("lineChart"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "ร่างกาย (°C)",
+              data: bodyVals,
+              borderColor: "#0f766e",
+              backgroundColor: "rgba(15, 118, 110, 0.12)",
+              borderWidth: 2.8,
+              pointRadius: 4,
+              fill: true,
+              tension: 0.3
+            },
+            {
+              label: "แวดล้อม (°C)",
+              data: ambVals,
+              borderColor: "#64748b",
+              borderDash: [5, 5],
+              borderWidth: 1.8,
+              pointRadius: 2,
+              tension: 0.3
+            },
+            {
+              label: "เกณฑ์เฝ้าระวัง (37.0°C)",
+              data: warnLine,
+              borderColor: "#d97706",
+              borderDash: [4, 4],
+              borderWidth: 1.3,
+              pointRadius: 0
+            },
+            {
+              label: "เกณฑ์มีไข้ (37.5°C)",
+              data: feverLine,
+              borderColor: "#dc2626",
+              borderDash: [4, 4],
+              borderWidth: 1.3,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 12, font: { family: "IBM Plex Sans Thai" } } }
+          },
+          scales: {
+            y: { suggestedMin: 30, suggestedMax: 39, title: { display: true, text: "°C" } }
+          }
+        }
+      });
+
+      const counts = ["NORMAL", "CHECK", "FEVER", "NO TARGET"].map(s => rows.filter(r => normStatus(r.status) === s).length);
+      if (pieChart) pieChart.destroy();
+      pieChart = new Chart(document.getElementById("pieChart"), {
+        type: "doughnut",
+        data: {
+          labels: ["NORMAL", "CHECK", "FEVER", "NO TARGET"],
+          datasets: [{
+            data: counts,
+            backgroundColor: ["#16a34a", "#d97706", "#dc2626", "#94a3b8"],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "62%",
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 12, font: { family: "IBM Plex Sans Thai" } } }
+          }
+        }
+      });
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const st = document.getElementById("statusFilter").value;
+
+      const filtered = allRecords.filter(r => {
+        const s = normStatus(r.status);
+        const matchSt = st === "ALL" || s === st;
+        const hay = `${r.id} ${r.timestamp} ${r.amb} ${r.obj} ${s}`.toLowerCase();
+        return matchSt && (!q || hay.includes(q));
+      });
+
+      document.getElementById("rowCount").textContent = `${filtered.length.toLocaleString("th-TH")} รายการ`;
+      const tbody = document.getElementById("tbody");
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-row">ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = [...filtered].reverse().map((r, idx) => `
+        <tr>
+          <td>${filtered.length - idx}</td>
+          <td>${r.timestamp || "-"}</td>
+          <td><span class="temp-pill">${fmtNum(r.amb, 2)}</span></td>
+          <td><span class="temp-pill" style="color:#0f766e;">${fmtNum(r.obj, 2)}</span></td>
+          <td><span class="badge ${badgeClass(r.status)}">${statusLabelTH(r.status)}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    function applyData(records) {
+      allRecords = records;
+      renderKPIs(allRecords);
+      renderCharts(allRecords);
+      renderTable();
+      document.getElementById("lastSync").textContent = "อัปเดตล่าสุด: " + new Date().toLocaleTimeString("th-TH");
+    }
+
+    async function loadData() {
+      try {
+        const res = await fetch(apiUrl, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const rows = Array.isArray(data.records) ? data.records : [];
+        applyData(rows);
+        setConnStatus("ok", "เชื่อมต่อ Google Sheets สำเร็จ (ข้อมูลสด)");
+      } catch (err) {
+        if (allRecords.length === 0) {
+          applyData(FALLBACK_RECORDS);
+        }
+        setConnStatus("warn", `แสดงข้อมูลสำรองชั่วคราว (ดึงสดไม่สำเร็จ: ${err.message})`);
+      }
+    }
+
+    function exportCSV() {
+      const lines = ["Index,Timestamp,Ambient (C),Body (C),Status"];
+      allRecords.forEach((r, i) => {
+        lines.push(`${i + 1},"${r.timestamp || ""}",${r.amb ?? ""},${r.obj ?? ""},"${normStatus(r.status)}"`);
+      });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `esp32_temp_report_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    }
+
+    // Events
+    document.getElementById("btnRefresh").addEventListener("click", loadData);
+    document.getElementById("btnCsv").addEventListener("click", exportCSV);
+    document.getElementById("btnPrint").addEventListener("click", () => window.print());
+    document.getElementById("searchInput").addEventListener("input", renderTable);
+    document.getElementById("statusFilter").addEventListener("change", renderTable);
+
+    const modal = document.getElementById("settingsModal");
+    document.getElementById("btnSettings").addEventListener("click", () => {
+      document.getElementById("urlInput").value = apiUrl;
+      modal.classList.add("open");
+    });
+    document.getElementById("btnCloseModal").addEventListener("click", () => modal.classList.remove("open"));
+    document.getElementById("btnUseFallback").addEventListener("click", () => {
+      applyData(FALLBACK_RECORDS);
+      setConnStatus("warn", "แสดงข้อมูลตัวอย่างจากภาพล่าสุด (2 รายการ)");
+      modal.classList.remove("open");
+    });
+    document.getElementById("btnSaveUrl").addEventListener("click", () => {
+      const val = document.getElementById("urlInput").value.trim();
+      if (val) {
+        apiUrl = val;
+        localStorage.setItem("esp32_sheet_url", apiUrl);
+      }
+      modal.classList.remove("open");
+      loadData();
+    });
+
+    // Init
+    loadData();
+    setInterval(() => {
+      if (document.getElementById("autoRefresh").checked) loadData();
+    }, 10000);
+  </script>
+</body>
+</html>
+กำลังแสดง index.html
